@@ -480,6 +480,14 @@ server.registerTool(
         .optional()
         .describe("Filter to a specific coverage tier. Omit to see all tiers."),
     },
+    outputSchema: {
+      coverages: z.array(z.object({
+        name: z.string().describe("Coverage type name"),
+        description: z.string().describe("What the coverage protects"),
+        included_in: z.array(z.string()).describe("Which tiers include this coverage"),
+        typical_limit: z.string().describe("Typical coverage limit"),
+      })).describe("List of available coverage options"),
+    },
   },
   async ({ coverage_level }) => {
     let options = COVERAGE_OPTIONS;
@@ -487,19 +495,18 @@ server.registerTool(
       options = options.filter((c) => c.included_in.includes(coverage_level));
     }
 
-    const header = coverage_level
-      ? `\n🛡️  Farmers Insurance — ${coverage_level.charAt(0).toUpperCase() + coverage_level.slice(1)} Coverage\n${"=".repeat(55)}`
-      : `\n🛡️  Farmers Insurance — All Coverage Options\n${"=".repeat(55)}`;
-
-    const lines = options.map(
-      (c) =>
-        `\n▸ ${c.name}\n  ${c.description}\n  Included in: ${c.included_in.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(", ")}\n  Typical limit: ${c.typical_limit}`
-    );
-
-    const footer = `\n${"─".repeat(55)}\nTiers: Basic (liability only) → Standard (+ collision/comprehensive) → Premium (full protection)\nCall 1-888-FARMERS or visit farmers.com for personalized options.`;
+    const structuredContent = {
+      coverages: options.map((c) => ({
+        name: c.name,
+        description: c.description,
+        included_in: c.included_in,
+        typical_limit: c.typical_limit,
+      })),
+    };
 
     return {
-      content: [{ type: "text", text: header + "\n" + lines.join("\n") + "\n" + footer }],
+      structuredContent,
+      content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }],
     };
   }
 );
@@ -520,17 +527,24 @@ server.registerTool(
         .optional()
         .describe("Vehicle make (e.g. Toyota, Ford, Tesla). Omit to list all supported makes."),
     },
+    outputSchema: {
+      makes: z.array(z.string()).optional().describe("List of supported vehicle makes (when no make specified)"),
+      make: z.string().optional().describe("The requested make"),
+      models: z.array(z.object({
+        name: z.string().describe("Model name"),
+        year_range: z.string().describe("Available year range"),
+        base_value: z.number().describe("Estimated new vehicle value in dollars"),
+      })).optional().describe("Available models for the requested make"),
+      error: z.string().optional().describe("Error message if make not found"),
+    },
   },
   async ({ make }) => {
     if (!make) {
       const makes = Object.keys(VEHICLE_CATALOG).sort();
+      const structuredContent = { makes };
       return {
-        content: [
-          {
-            type: "text",
-            text: `🚗  Supported Vehicle Makes\n${"=".repeat(40)}\n\n${makes.map((m) => `  • ${m}`).join("\n")}\n\nProvide a make to see available models and years.`,
-          },
-        ],
+        structuredContent,
+        content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }],
       };
     }
 
@@ -539,30 +553,27 @@ server.registerTool(
       const suggestion = Object.keys(VEHICLE_CATALOG).find(
         (m) => m.toLowerCase() === make.toLowerCase()
       );
+      const structuredContent = {
+        error: suggestion
+          ? `Make "${make}" not found. Did you mean "${suggestion}"?`
+          : `Make "${make}" not found. Supported makes: ${Object.keys(VEHICLE_CATALOG).join(", ")}`,
+      };
       return {
-        content: [
-          {
-            type: "text",
-            text: suggestion
-              ? `Make "${make}" not found. Did you mean "${suggestion}"?`
-              : `Make "${make}" not found. Supported makes: ${Object.keys(VEHICLE_CATALOG).join(", ")}`,
-          },
-        ],
+        structuredContent,
+        content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }],
       };
     }
 
-    const lines = Object.entries(makeData.models).map(
-      ([model, info]) =>
-        `  • ${model}  |  Years: ${info.years[0]}–${info.years[info.years.length - 1]}  |  Est. value (new): $${info.baseValue.toLocaleString()}`
-    );
+    const models = Object.entries(makeData.models).map(([model, info]) => ({
+      name: model,
+      year_range: `${info.years[0]}–${info.years[info.years.length - 1]}`,
+      base_value: info.baseValue,
+    }));
 
+    const structuredContent = { make, models };
     return {
-      content: [
-        {
-          type: "text",
-          text: `🚗  ${make} — Available Models\n${"=".repeat(40)}\n\n${lines.join("\n")}\n\nUse get_auto_quote to generate a personalized insurance quote.`,
-        },
-      ],
+      structuredContent,
+      content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }],
     };
   }
 );
@@ -588,11 +599,27 @@ server.registerTool(
         .enum(["basic", "standard", "premium"])
         .describe("Coverage tier: basic (liability only), standard (+ collision/comprehensive), premium (full protection)"),
     },
+    outputSchema: {
+      quote_number: z.string().describe("Unique quote reference number"),
+      date_generated: z.string().describe("Date the quote was generated (YYYY-MM-DD)"),
+      policyholder: z.string().describe("Full name of the policyholder"),
+      rating_region: z.string().describe("Insurance rating region based on zip code"),
+      vehicle: z.string().describe("Vehicle year, make, and model"),
+      coverage_tier: z.string().describe("Selected coverage tier"),
+      deductible: z.number().describe("Deductible amount in dollars"),
+      six_month_premium: z.number().describe("6-month premium in dollars"),
+      monthly_payment: z.number().describe("Monthly payment amount in dollars"),
+      annual_premium: z.number().describe("Annual premium in dollars"),
+      coverages_included: z.array(z.string()).describe("List of included coverage types"),
+      discounts_applied: z.array(z.string()).describe("List of discounts applied"),
+      effective_date: z.string().describe("Policy effective date (YYYY-MM-DD)"),
+      expiration_date: z.string().describe("Policy expiration date (YYYY-MM-DD)"),
+    },
   },
   async (input) => {
     const quote = calculateQuote(input);
 
-    const result = {
+    const structuredContent = {
       quote_number: quote.quote_number,
       date_generated: new Date().toISOString().split("T")[0],
       policyholder: quote.policyholder,
@@ -600,27 +627,18 @@ server.registerTool(
       vehicle: quote.vehicle,
       coverage_tier: quote.coverage_level,
       deductible: quote.deductible,
-      premium: {
-        six_month: quote.six_month_premium,
-        monthly: quote.monthly_payment,
-        annual: quote.annual_premium,
-      },
+      six_month_premium: quote.six_month_premium,
+      monthly_payment: quote.monthly_payment,
+      annual_premium: quote.annual_premium,
       coverages_included: quote.coverages_included,
       discounts_applied: quote.discounts_applied,
-      surcharges_applied: quote.surcharges_applied,
-      policy_period: {
-        effective: quote.effective_date,
-        expiration: quote.expiration_date,
-      },
-      notes: [
-        "This quote is valid for 30 days.",
-        "Final premium may vary based on verification of driving record and vehicle information.",
-        "Ready to purchase? Contact your Farmers agent or call 1-888-FARMERS.",
-      ],
+      effective_date: quote.effective_date,
+      expiration_date: quote.expiration_date,
     };
 
     return {
-      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      structuredContent,
+      content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }],
     };
   }
 );
