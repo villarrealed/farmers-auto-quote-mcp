@@ -599,59 +599,39 @@ server.registerTool(
   async (input) => {
     const quote = calculateQuote(input);
 
-    const output = `
-╔══════════════════════════════════════════════════════════════╗
-║              🌾  FARMERS INSURANCE GROUP                     ║
-║                  Auto Insurance Quote                        ║
-╚══════════════════════════════════════════════════════════════╝
-
-  Quote Number:    ${quote.quote_number}
-  Date Generated:  ${new Date().toISOString().split("T")[0]}
-
-─── POLICYHOLDER ──────────────────────────────────────────────
-  Name:            ${quote.policyholder}
-  Rating Region:   ${quote.region}
-
-─── VEHICLE ───────────────────────────────────────────────────
-  Vehicle:         ${quote.vehicle}
-  Ownership:       ${input.ownership_status.charAt(0).toUpperCase() + input.ownership_status.slice(1)}
-
-─── COVERAGE ──────────────────────────────────────────────────
-  Coverage Tier:   ${quote.coverage_level}
-  Deductible:      $${quote.deductible.toLocaleString()}
-
-  Included Coverages:
-${quote.coverages_included.map((c) => `    ✓ ${c}`).join("\n")}
-
-─── PREMIUM ───────────────────────────────────────────────────
-  ┌────────────────────────────────────────┐
-  │  6-Month Premium:   $${quote.six_month_premium.toLocaleString().padStart(8)}        │
-  │  Monthly Payment:   $${quote.monthly_payment.toLocaleString().padStart(8)} /mo     │
-  │  Annual Premium:    $${quote.annual_premium.toLocaleString().padStart(8)}        │
-  └────────────────────────────────────────┘
-
-─── DISCOUNTS APPLIED ─────────────────────────────────────────
-${quote.discounts_applied.map((d) => `  💚 ${d}`).join("\n")}
-
-${quote.surcharges_applied.length > 0 ? `─── SURCHARGES ────────────────────────────────────────────────\n${quote.surcharges_applied.map((s) => `  ⚠️  ${s}`).join("\n")}` : ""}
-
-─── POLICY PERIOD ─────────────────────────────────────────────
-  Effective:       ${quote.effective_date}
-  Expires:         ${quote.expiration_date}
-
-${"═".repeat(62)}
-  This quote is valid for 30 days. Final premium may vary based
-  on verification of driving record and vehicle information.
-
-  Ready to purchase? Contact your Farmers agent or call
-  1-888-FARMERS | farmers.com
-
-  ${input.ownership_status === "leased" || input.ownership_status === "financed" ? "⚠️  Note: Your lienholder may require comprehensive and collision\n  coverage. Standard or Premium tier is recommended." : ""}
-${"═".repeat(62)}
-`;
+    const result = {
+      quote_number: quote.quote_number,
+      date_generated: new Date().toISOString().split("T")[0],
+      policyholder: quote.policyholder,
+      rating_region: quote.region,
+      vehicle: quote.vehicle,
+      ownership: input.ownership_status,
+      coverage_tier: quote.coverage_level,
+      deductible: quote.deductible,
+      premium: {
+        six_month: quote.six_month_premium,
+        monthly: quote.monthly_payment,
+        annual: quote.annual_premium,
+      },
+      coverages_included: quote.coverages_included,
+      discounts_applied: quote.discounts_applied,
+      surcharges_applied: quote.surcharges_applied,
+      policy_period: {
+        effective: quote.effective_date,
+        expiration: quote.expiration_date,
+      },
+      notes: [
+        "This quote is valid for 30 days.",
+        "Final premium may vary based on verification of driving record and vehicle information.",
+        "Ready to purchase? Contact your Farmers agent or call 1-888-FARMERS.",
+        ...(input.ownership_status === "leased" || input.ownership_status === "financed"
+          ? ["Your lienholder may require comprehensive and collision coverage. Standard or Premium tier is recommended."]
+          : []),
+      ],
+    };
 
     return {
-      content: [{ type: "text", text: output }],
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
     };
   }
 );
