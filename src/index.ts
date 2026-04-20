@@ -197,20 +197,21 @@ function getRegionFactor(zipCode: string): { factor: number; region: string } {
 interface QuoteInput {
   first_name: string;
   last_name: string;
-  date_of_birth: string; // YYYY-MM-DD
-  gender: string;
-  marital_status: string;
   zip_code: string;
-  years_licensed: number;
-  driving_record: string;
   vehicle_year: number;
   vehicle_make: string;
   vehicle_model: string;
-  annual_mileage: number;
-  vehicle_usage: string;
-  ownership_status: string;
   coverage_level: string;
-  deductible: number;
+  // Optional — defaults applied in calculateQuote
+  date_of_birth?: string;
+  gender?: string;
+  marital_status?: string;
+  years_licensed?: number;
+  driving_record?: string;
+  annual_mileage?: number;
+  vehicle_usage?: string;
+  ownership_status?: string;
+  deductible?: number;
 }
 
 interface QuoteResult {
@@ -252,7 +253,18 @@ function generateQuoteNumber(): string {
 }
 
 function calculateQuote(input: QuoteInput): QuoteResult {
-  const age = calculateAge(input.date_of_birth);
+  // Apply sensible defaults for optional fields
+  const dob = input.date_of_birth || "1985-01-15"; // ~40 years old
+  const gender = input.gender || "non_binary";
+  const maritalStatus = input.marital_status || "single";
+  const yearsLicensed = input.years_licensed ?? 15;
+  const drivingRecord = input.driving_record || "clean";
+  const annualMileage = input.annual_mileage ?? 12000;
+  const vehicleUsage = input.vehicle_usage || "commute";
+  const ownershipStatus = input.ownership_status || "owned";
+  const deductible = input.deductible ?? 500;
+
+  const age = calculateAge(dob);
   const discounts: string[] = [];
   const surcharges: string[] = [];
   const breakdown: Record<string, number> = {};
@@ -293,7 +305,7 @@ function calculateQuote(input: QuoteInput): QuoteResult {
 
   // --- Driving record ---
   let recordFactor = 1.0;
-  switch (input.driving_record) {
+  switch (drivingRecord) {
     case "clean":
       recordFactor = 0.85;
       discounts.push("Clean driving record discount (-15%)");
@@ -329,46 +341,46 @@ function calculateQuote(input: QuoteInput): QuoteResult {
 
   // --- Deductible factor ---
   let deductibleFactor = 1.0;
-  if (input.deductible >= 2000) {
+  if (deductible >= 2000) {
     deductibleFactor = 0.82;
     discounts.push("High deductible discount (-18%)");
-  } else if (input.deductible >= 1000) {
+  } else if (deductible >= 1000) {
     deductibleFactor = 0.90;
     discounts.push("$1,000 deductible discount (-10%)");
-  } else if (input.deductible <= 250) {
+  } else if (deductible <= 250) {
     deductibleFactor = 1.12;
     surcharges.push("Low deductible surcharge (+12%)");
   }
 
   // --- Mileage factor ---
   let mileageFactor = 1.0;
-  if (input.annual_mileage <= 5000) {
+  if (annualMileage <= 5000) {
     mileageFactor = 0.90;
     discounts.push("Low mileage discount (-10%)");
-  } else if (input.annual_mileage <= 8000) {
+  } else if (annualMileage <= 8000) {
     mileageFactor = 0.95;
     discounts.push("Below-average mileage discount (-5%)");
-  } else if (input.annual_mileage > 15000 && input.annual_mileage <= 25000) {
+  } else if (annualMileage > 15000 && annualMileage <= 25000) {
     mileageFactor = 1.10;
     surcharges.push("High mileage surcharge (+10%)");
-  } else if (input.annual_mileage > 25000) {
+  } else if (annualMileage > 25000) {
     mileageFactor = 1.20;
     surcharges.push("Very high mileage surcharge (+20%)");
   }
 
   // --- Usage factor ---
   let usageFactor = 1.0;
-  if (input.vehicle_usage === "pleasure") {
+  if (vehicleUsage === "pleasure") {
     usageFactor = 0.92;
     discounts.push("Pleasure-use discount (-8%)");
-  } else if (input.vehicle_usage === "business") {
+  } else if (vehicleUsage === "business") {
     usageFactor = 1.15;
     surcharges.push("Business-use surcharge (+15%)");
   }
 
   // --- Marital status ---
   let maritalFactor = 1.0;
-  if (input.marital_status === "married") {
+  if (maritalStatus === "married") {
     maritalFactor = 0.94;
     discounts.push("Married driver discount (-6%)");
   }
@@ -384,12 +396,12 @@ function calculateQuote(input: QuoteInput): QuoteResult {
 
   // --- Years licensed ---
   let experienceFactor = 1.0;
-  if (input.years_licensed < 2) {
+  if (yearsLicensed < 2) {
     experienceFactor = 1.30;
     surcharges.push("New driver surcharge (+30%)");
-  } else if (input.years_licensed < 5) {
+  } else if (yearsLicensed < 5) {
     experienceFactor = 1.10;
-  } else if (input.years_licensed >= 10) {
+  } else if (yearsLicensed >= 10) {
     experienceFactor = 0.95;
     discounts.push("Experienced driver discount (-5%)");
   }
@@ -433,7 +445,7 @@ function calculateQuote(input: QuoteInput): QuoteResult {
     vehicle: `${input.vehicle_year} ${input.vehicle_make} ${input.vehicle_model}`,
     region,
     coverage_level: input.coverage_level.charAt(0).toUpperCase() + input.coverage_level.slice(1),
-    deductible: input.deductible,
+    deductible: deductible,
     six_month_premium: sixMonthPremium,
     monthly_payment: monthlyPayment,
     annual_premium: annualPremium,
@@ -564,36 +576,17 @@ server.registerTool(
   {
     title: "Get Auto Insurance Quote",
     description:
-      "Generate a Farmers Insurance auto insurance quote based on driver information, vehicle details, and coverage preferences. Returns a detailed quote with premium breakdown, discounts, and included coverages.",
+      "Generate a Farmers Insurance auto insurance quote. Only requires basic info: name, zip code, vehicle, and coverage level. Returns premium pricing with coverage details.",
     inputSchema: {
       first_name: z.string().describe("Driver's first name"),
       last_name: z.string().describe("Driver's last name"),
-      date_of_birth: z.string().describe("Driver's date of birth in YYYY-MM-DD format"),
-      gender: z.enum(["male", "female", "non_binary"]).describe("Driver's gender"),
-      marital_status: z
-        .enum(["single", "married", "divorced", "widowed"])
-        .describe("Driver's marital status"),
-      zip_code: z.string().length(5).describe("5-digit US zip code for rating territory"),
-      years_licensed: z.number().min(0).max(70).describe("Number of years the driver has held a license"),
-      driving_record: z
-        .enum(["clean", "minor_violations", "major_violations", "at_fault_accident"])
-        .describe("Driver's recent driving record (past 3 years)"),
+      zip_code: z.string().length(5).describe("5-digit US zip code"),
       vehicle_year: z.number().min(2000).max(2026).describe("Vehicle model year"),
       vehicle_make: z.string().describe("Vehicle manufacturer (e.g. Toyota, Ford, Tesla)"),
       vehicle_model: z.string().describe("Vehicle model (e.g. Camry, F-150, Model 3)"),
-      annual_mileage: z.number().min(0).max(100000).describe("Estimated annual miles driven"),
-      vehicle_usage: z
-        .enum(["commute", "pleasure", "business"])
-        .describe("Primary vehicle usage"),
-      ownership_status: z
-        .enum(["owned", "financed", "leased"])
-        .describe("Vehicle ownership status"),
       coverage_level: z
         .enum(["basic", "standard", "premium"])
         .describe("Coverage tier: basic (liability only), standard (+ collision/comprehensive), premium (full protection)"),
-      deductible: z
-        .number()
-        .describe("Preferred deductible amount in dollars (e.g. 250, 500, 1000, 2000)"),
     },
   },
   async (input) => {
@@ -605,7 +598,6 @@ server.registerTool(
       policyholder: quote.policyholder,
       rating_region: quote.region,
       vehicle: quote.vehicle,
-      ownership: input.ownership_status,
       coverage_tier: quote.coverage_level,
       deductible: quote.deductible,
       premium: {
@@ -624,9 +616,6 @@ server.registerTool(
         "This quote is valid for 30 days.",
         "Final premium may vary based on verification of driving record and vehicle information.",
         "Ready to purchase? Contact your Farmers agent or call 1-888-FARMERS.",
-        ...(input.ownership_status === "leased" || input.ownership_status === "financed"
-          ? ["Your lienholder may require comprehensive and collision coverage. Standard or Premium tier is recommended."]
-          : []),
       ],
     };
 
